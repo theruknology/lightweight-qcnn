@@ -1,0 +1,12 @@
+# requirements.txt — Distributed QCNN IoT Security Project
+# CPU-only. Do NOT install pennylane-lightning or any GPU plugin.
+# Install with: pip install -r requirements.txt
+
+pennylane
+torch
+numpy
+pandas
+scikit-learn
+matplotlib
+pytest
+tqdm
