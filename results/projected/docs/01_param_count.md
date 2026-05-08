@@ -42,6 +42,26 @@ layer halves the active wire count, and each conv block reuses the
 same parameterised unitary across pairs. Classical CNNs grow
 roughly `O(channels × kernel_size × layers)`, which compounds.
 
+## Methodology — how we measure this
+
+Tracker: `src/evaluation/trackers.py::ParamCountTracker`
+
+```python
+sum(p.numel() for p in model.parameters() if p.requires_grad)
+```
+
+Counts trainable scalars in the PyTorch graph. Buffers (e.g.
+BatchNorm running stats) are excluded — they are not learned.
+Non-trainable wires (e.g. `qml.qnn.TorchLayer`'s internal weight
+tensors registered as `nn.Parameter` but disabled) are also
+excluded. Run via `scripts/run_metric_tracking.py`; the result lands
+in `results/projected/data/11_tracker_measurements.csv` under the
+`params` column.
+
+Verification: the QCNN should report exactly 34, the matched
+classical CNN exactly 21. If those numbers drift, the architecture
+file changed.
+
 ## Proposal takeaway
 
 This is the **single graph that motivates the entire project**.

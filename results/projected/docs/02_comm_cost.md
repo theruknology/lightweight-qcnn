@@ -42,6 +42,30 @@ QCNN (168 vs 272). They're in the same league. The QCNN's win here
 is over **realistic-capacity** classical baselines, not over an
 artificially crippled one.
 
+## Methodology — how we measure this
+
+Tracker: `src/evaluation/trackers.py::CommCostTracker`
+
+```python
+total = 0
+for _, t in model.state_dict().items():
+    total += t.numel() * t.element_size()  # bytes
+```
+
+Walks `state_dict` (the actual FedAvg payload) and sums
+`numel × element_size`. This counts buffers in addition to
+parameters, which matters for any model with BatchNorm running
+stats — the matched CNN here has none, but it's the right way to
+measure a real federated round.
+
+For a full round across `n_clients`:
+```python
+CommCostTracker.round_total(state_dict, n_clients)
+```
+
+Run via `scripts/run_metric_tracking.py`; result in column
+`bytes_per_upload`.
+
 ## Proposal takeaway
 
 The QCNN's parameter compactness translates linearly into network

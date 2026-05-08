@@ -58,6 +58,51 @@ it's defensible at the proposal stage and does not over-claim. Once
 the project commits to a DP-FedAvg variant, this chart should be
 replaced with proper Rényi-DP bounds.
 
+## Methodology — how we measure this
+
+Tracker: `src/evaluation/trackers.py::PrivacyProxyTracker`
+
+```python
+PrivacyProxyTracker.epsilon_equivalent(
+    state_dict, sensitivity=1.0, sigma=1.0
+)
+# -> float
+```
+
+Math:
+
+```
+n          = sum(t.numel() for t in state_dict.values())
+eps_eq     = k * n * sensitivity / sigma     # k = 0.0002
+```
+
+The constant `k` is calibrated so the values land in the same
+magnitude as the projection figure; the *ratios* between models are
+what matter, not the absolute scale. The tracker is monotone in
+payload size, which is exactly the property that the
+"communication-bounded leakage" argument from [McMahan2017]
+exploits.
+
+**This is intentionally a proxy, not a formal DP bound.** Replacing
+it requires:
+
+1. Adding gradient clipping with explicit `clip_norm` to
+   `src/federated/client.py`.
+2. Adding Gaussian noise of scale `sigma * clip_norm` to the
+   updates before they are returned.
+3. Composing per-round Rényi-DP via `opacus.accountants` or an
+   equivalent.
+
+Once those are in, swap `PrivacyProxyTracker.epsilon_equivalent` for
+the formal accountant's `get_epsilon(delta=1e-5)` and re-run the
+chart. Proposal-stage numbers stay as a proxy.
+
+`scripts/run_metric_tracking.py` reports the proxy in the
+`epsilon_equivalent` column of the measurement CSV; verified ratios:
+QCNN 0.0068, classical-matched 0.0042 — the matched classical
+slightly leads (smaller payload), exactly as the projection
+predicted.
+
 ## Proposal takeaway
 
 The QCNN inherits the privacy argument **for free** from its

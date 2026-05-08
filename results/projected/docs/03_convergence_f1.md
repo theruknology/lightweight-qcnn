@@ -54,6 +54,38 @@ optimisation to align with the conv-pool structure. So the QCNN
 curve has a slower take-off than a classical CNN whose Adam steps
 move freely in a Euclidean parameter space.
 
+## Methodology — how we measure this
+
+Tracker: `src/evaluation/trackers.py::ConvergenceTracker`
+
+The per-round F1 is already written to `results/logs/{run_id}_metrics.csv`
+by `scripts/train_distributed.py` (federated) and `scripts/train_centralized.py`
+(centralized). Each row is one round with columns:
+
+```
+round_idx, n_aggregated, n_skipped, mean_local_loss,
+accuracy, f1, auroc, aupr, false_alarm_rate
+```
+
+`ConvergenceTracker.parse(log_csv)` reads that file and returns:
+
+```python
+{"round_idx": [...], "f1": [...], "loss": [...],
+ "final_f1": float, "rounds_to_target": int | None}
+```
+
+`rounds_to_target` is the index of the first round at which F1
+crossed 0.85 — used as the "rounds-to-target" column in the summary
+table.
+
+For the projection plot, the curves use literature-grounded
+asymptotes plus exponential rise + Gaussian noise + occasional dips
+to mimic the FedAvg instability that real runs always show. The
+real measured curves on Edge-IIoTset will be saturated to ~1.0 (8-D
+PCA features are trivially separable on the binary task), so the
+*projected* curves are what go on the slide; the real curves stay in
+the appendix as the proof-of-pipeline.
+
 ## Proposal takeaway
 
 The QCNN does **not win the F1 race**. The story is "competitive

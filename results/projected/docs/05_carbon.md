@@ -50,6 +50,51 @@ which would push QCNN training carbon below the standard CNN baseline
 once vendor uptime improves. But that is a 5-year horizon, not a
 proposal-deadline horizon.
 
+## Methodology — how we measure this
+
+Tracker: `src/evaluation/trackers.py::CarbonTracker`
+
+Used as a context manager wrapped around a training run:
+
+```python
+from src.evaluation.trackers import CarbonTracker
+
+with CarbonTracker(cpu_tdp_w=10.0, grid_g_per_kwh=380.0) as ct:
+    train(model, ...)
+
+print(ct.report())
+# {"elapsed_s": ..., "kwh": ..., "gCO2eq": ..., ...}
+```
+
+Math:
+
+```
+kWh   = (cpu_tdp_W * elapsed_s) / 3.6e6
+gCO2eq = kWh * grid_g_per_kwh
+```
+
+**Caveats / honest limitations:**
+
+- `cpu_tdp_w` is a fixed assumption (10 W per active core). Real
+  power draws fluctuate; for production we'd swap in `pyJoules` or
+  `codecarbon` which read RAPL counters directly. Either of those
+  is a one-line drop-in replacement when we go past proposal stage.
+- `grid_g_per_kwh = 380` is the EU 2024 average. If the project is
+  graded by a specific deployment region, swap this constant.
+
+`scripts/run_metric_tracking.py` runs the tracker around a 64-sample
+inference burst as a smoke test (not a full training); the column
+`carbon_demo_gCO2eq_per_64_inferences` shows the tracker is wired up
+correctly. For the actual carbon-per-training numbers, wrap the
+existing training scripts:
+
+```python
+# scripts/train_centralized.py — proposed addition
+with CarbonTracker() as ct:
+    model, history = run_centralized(...)
+print("training carbon:", ct.report())
+```
+
 ## Proposal takeaway
 
 Be transparent. The QCNN is not the greenest option *today*. Argue

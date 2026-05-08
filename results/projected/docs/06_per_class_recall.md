@@ -51,6 +51,42 @@ Per-class recall is computed on the held-out test split, which has
 swings recall by ~15 percentage points. Hence the jitter around the
 underlying smooth trend in the projection.
 
+## Methodology — how we measure this
+
+Tracker: `src/evaluation/trackers.py::PerClassRecallTracker`
+
+```python
+PerClassRecallTracker.measure(y_multi, y_pred_binary,
+                              normal_label="Normal")
+# -> {"MITM": 0.74, "DDoS_UDP": 0.99, ..., "Normal": 0.99}
+```
+
+The model output is binary (attack vs. normal), but the dataset
+carries a 15-class `Attack_type` label. For each class `c`:
+
+- if `c == "Normal"`: recall = `mean(y_pred[mask] == 0)` (correctly
+  *not* flagged)
+- otherwise: recall = `mean(y_pred[mask] == 1)` (correctly flagged
+  as some attack)
+
+This collapses the multi-class label down to "did the binary IDS
+catch this class of attack?" — which is the right question for
+per-class detection rate.
+
+`scripts/run_metric_tracking.py`:
+
+```python
+y_multi = data["y_multi_test"]   # shape (9000,) string array
+probs   = model(X_test)          # shape (9000,) float
+y_pred  = (probs >= 0.5).astype(int)
+recall  = PerClassRecallTracker.measure(y_multi, y_pred)
+```
+
+The `rare_class_recall_mean` column in
+`results/projected/data/11_tracker_measurements.csv` averages recall
+over `{MITM, Fingerprinting, Ransomware, XSS, Port_Scanning}` — the
+five rarest classes that drive the proposal's claim.
+
 ## Proposal takeaway
 
 The QCNN's expressivity advantage is **real but not unbounded**: it

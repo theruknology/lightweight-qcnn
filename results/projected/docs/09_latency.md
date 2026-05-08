@@ -58,6 +58,44 @@ inference latency" claim for problems of this size. The honest
 reading is that QPU brings the QCNN to **parity with classical
 CPU**, no better, when queue time is excluded.
 
+## Methodology — how we measure this
+
+Tracker: `src/evaluation/trackers.py::LatencyTracker`
+
+```python
+LatencyTracker.measure(model, X_sample,
+                       n_warmup=3, n_iters=30,
+                       target_label="x86_cpu_sim")
+# -> {"latency_ms_mean": ..., "latency_ms_p50": ...,
+#     "latency_ms_p95": ..., "n_iters": 30, "target": "..."}
+```
+
+Procedure:
+
+1. Run `n_warmup=3` forward passes to populate caches and
+   PennyLane's circuit-graph cache.
+2. Time `n_iters=30` independent single-sample forward passes with
+   `time.perf_counter()`, under `torch.no_grad()`.
+3. Report mean / p50 / p95 in ms.
+
+We measure single-sample latency, not batched throughput, because
+real IDS deployment processes flows one-at-a-time at line rate.
+
+Real measurements from `scripts/run_metric_tracking.py` on this
+laptop (x86, single-core float64):
+
+| Model | mean ms | p95 ms |
+|---|---:|---:|
+| Distributed QCNN | ~24 | ~33 |
+| Centralized QCNN | ~28 | ~33 |
+| Classical CNN (matched) | 0.085 | 0.094 |
+
+The projection figure reports these for "x86 laptop (CPU sim)" and
+extrapolates to a Pi 4 (~3.5× slower per-core, no AVX) and a
+projected QPU (~4 ms inclusive of vendor circuit submission
+overhead). Pi numbers are projections; QPU numbers are vendor
+specs. Both are flagged as such in the figure.
+
 ## Proposal takeaway
 
 Acknowledge the latency cost up front. Frame it as a known

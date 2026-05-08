@@ -44,6 +44,47 @@ hardware specs. Anything more aggressive would be hand-waving.
 forward is essentially a couple of dot products — the CPU dispatch
 overhead dominates. Sub-mJ is realistic.
 
+## Methodology — how we measure this
+
+Tracker: `src/evaluation/trackers.py::EnergyTracker`
+
+```python
+energy_mJ ≈ latency_ms × cpu_tdp_W
+```
+
+Concretely:
+
+1. Warm up the model with `n_warmup=3` forward passes (JIT / cache
+   fill).
+2. Time `n_iters=30` single-sample forwards with `time.perf_counter`,
+   under `torch.no_grad()`.
+3. Multiply mean per-sample latency by an assumed single-core CPU
+   TDP (default 10 W — typical sustained per-core power on x86
+   laptops).
+
+This is a **conservative upper bound**: it assumes 100% core
+utilisation for the full forward duration. With `psutil` /
+`pyJoules` we could get true package-level RAPL counters; that's a
+later upgrade. The proxy is sufficient to compare models on the
+same machine.
+
+Real measured numbers from `scripts/run_metric_tracking.py` on this
+laptop:
+
+| Model | Measured energy / inference |
+|---|---|
+| Distributed QCNN | ~227 mJ |
+| Centralized QCNN | ~305 mJ |
+| Classical CNN (matched) | ~1.05 mJ |
+
+These are slightly higher than the projection (which assumed a
+warmer cache and ~10 W TDP). They confirm the **direction** of the
+projection: QCNN simulator is 200–300× more energy per inference
+than the matched classical baseline.
+
+QPU projections in the figure are vendor specs, not measurements,
+and are flagged as such in the chart title and CSV column name.
+
 ## Proposal takeaway
 
 Don't sell the QCNN on inference energy. Sell it on **what the

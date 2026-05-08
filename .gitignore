@@ -3,3 +3,4 @@ venv
 __pycache__
 .claude
 CLAUDE.md
+.pytest_cache

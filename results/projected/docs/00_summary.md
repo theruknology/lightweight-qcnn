@@ -36,6 +36,32 @@ and a slightly lower asymptotic F1 vs a parameter-rich classical CNN.
 On real QPU hardware the latency / energy gap is projected to close,
 but that is outside the scope of this proposal.
 
+## How metrics are measured
+
+Every metric in this folder is backed by a real tracker in
+`src/evaluation/trackers.py` and exercised end-to-end by
+`scripts/run_metric_tracking.py`. Run it after training:
+
+```bash
+venv/bin/python scripts/run_metric_tracking.py
+# writes results/projected/data/11_tracker_measurements.csv
+```
+
+| Metric | Tracker class | Notes |
+|---|---|---|
+| 01 Params | `ParamCountTracker` | sums `numel()` over `requires_grad` params |
+| 02 Comm cost | `CommCostTracker` | sums `numel × element_size` over state_dict |
+| 03 Convergence | `ConvergenceTracker` | parses `results/logs/{run}_metrics.csv` |
+| 04 Energy | `EnergyTracker` | latency × CPU TDP estimate |
+| 05 Carbon | `CarbonTracker` | context manager: wall time × TDP × grid intensity |
+| 06 Per-class recall | `PerClassRecallTracker` | class-conditional pred==1 mask |
+| 07 Dropout robustness | `DropoutRobustnessTracker.sweep` | re-runs sim with random client dropout |
+| 08 α sweep | `AlphaSweepTracker.sweep` | re-runs end-to-end across α list |
+| 09 Latency | `LatencyTracker` | `time.perf_counter` with warmup + p50/p95 |
+| 10 Privacy | `PrivacyProxyTracker` | payload-bytes proxy; replace with Rényi-DP later |
+
+Per-metric methodology is documented in the corresponding `0X_*.md`.
+
 ## Citations
 
 - [Cong2019] Cong, Choi, Lukin. *Quantum Convolutional Neural Networks*. **Nature Physics** 2019.

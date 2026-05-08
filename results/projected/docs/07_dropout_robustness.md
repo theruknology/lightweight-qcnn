@@ -53,6 +53,45 @@ but does **not** have a magical advantage from being small.
 mechanism is gradient redundancy, and the larger model has more of
 it.
 
+## Methodology — how we measure this
+
+Tracker: `src/evaluation/trackers.py::DropoutRobustnessTracker`
+
+```python
+DropoutRobustnessTracker.sweep(
+    run_simulation_fn=run_one,
+    n_clients=5,
+    dropout_fracs=[0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
+    seeds=[1, 2, 3, 4, 5],
+)
+```
+
+The tracker takes a callable `run_simulation_fn(active_clients, seed)`
+that returns the final test F1 for a single dropout configuration.
+For each `(p, seed)` it picks `n_active = round((1-p) * n_clients)`
+random clients and only those train that round; it then averages
+F1 across seeds and returns mean ± std.
+
+To wire it to our existing simulation, we need to thread a
+`active_clients` argument into `run_simulation` (currently uses all
+clients every round). The proposed change is small:
+
+```python
+# src/federated/simulation.py — proposed extension
+for r in range(n_rounds):
+    active = active_clients_fn(r)        # NEW
+    updates = [c.train_one_round() for c in clients
+               if c.client_id in active] # NEW
+    ...
+```
+
+Until that's merged the tracker exposes the API but the dropout
+plot remains a literature-grounded projection. The math behind the
+projected curves: F1 falls roughly linearly in dropout fraction
+under FedAvg with synchronous averaging; slope is dataset- and
+model-dependent. Slopes used in the projection match those reported
+in [McMahan2017] and [Rahman2025].
+
 ## Proposal takeaway
 
 Robustness to client dropout is a **nice-to-have, not a headline

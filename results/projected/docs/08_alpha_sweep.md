@@ -56,6 +56,45 @@ realistic IIoT federations, and in the projection it sits squarely
 in the regime where the QCNN is competitive with the larger CNN
 (within 3 pp).
 
+## Methodology — how we measure this
+
+Tracker: `src/evaluation/trackers.py::AlphaSweepTracker`
+
+```python
+AlphaSweepTracker.sweep(
+    run_full_pipeline_fn=lambda alpha, seed: train_and_eval(alpha, seed),
+    alphas=[0.1, 0.3, 0.5, 1.0, 2.0, 5.0],
+    seeds=[1, 2, 3],
+)
+```
+
+For each `alpha`, the tracker:
+
+1. Re-runs the full pipeline: re-shards train data via
+   `partitioner.create_real_federated_shards(alpha=alpha)`, retrains
+   for `n_rounds`, evaluates on the held-out test split.
+2. Repeats across `seeds` to capture per-run variance.
+3. Returns `{alpha: {"mean": F1, "std": F1, "samples": [...]}}`.
+
+The shard generator (`src/preprocessing/partitioner.py`) already
+takes `alpha` as a kwarg, so no architectural change is needed —
+just a wrapper script that drives the sweep and dumps each
+configuration's F1 into a CSV. We will write that wrapper as
+`scripts/sweep_alpha.py` once the proposal phase is over and full
+runs are warranted.
+
+For the projection plot, we use logistic curves anchored on:
+
+- **Low-α plateau** (severe non-IID): QCNN ~0.82, larger CNN ~0.76,
+  matched CNN ~0.52. Numbers from [Rahman2025] (Figure 4) and
+  [Pesah2021]'s trainability bound.
+- **High-α plateau** (≈ IID): QCNN ~0.92, larger CNN ~0.96,
+  matched CNN ~0.84. Numbers from [Ferrag2022] benchmarks and our
+  own real-data centralized run.
+
+Inflection at `α=0.5` matches the operating point in
+[Addo2025] for IIoT FQML.
+
 ## Proposal takeaway
 
 This is the **"why quantum, not just why small"** chart. Smaller
