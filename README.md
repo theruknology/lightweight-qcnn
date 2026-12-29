@@ -6,22 +6,21 @@
 
 ---
 
+> **Status: course project and proposal.** The circuit, the federated training loop and the classical baseline run. The performance comparison is **projected, not measured**: see [Results](#results).
+
 ## Overview
 
-This project implements a **Distributed Quantum Convolutional Neural Network (QCNN)** for real-time network intrusion detection in smart grid and Industrial IoT (IIoT) environments. The central hypothesis is that the QCNN ansatz's logarithmic parameter scaling gives it a meaningful efficiency advantage over classical deep learning baselines when deployed in a privacy-preserving federated topology.
+This project implements a small quantum convolutional neural network (QCNN) for detecting network intrusions in smart grid and industrial IoT traffic, and trains it with federated averaging.
 
-The system simulates **5 federated clients**, each training a lightweight 8-qubit QCNN on a local non-IID data shard (Dirichlet α = 0.5), then aggregating model parameters via FedAvg — without ever sharing raw telemetry.
+It simulates **5 clients**. Each one trains an 8-qubit, 34-parameter QCNN on its own non-IID share of the data, and the server averages the parameters with FedAvg. Everything runs on one machine, on a classical simulator. No quantum hardware is used.
 
 ---
 
 ## Motivation
 
-Classical deep learning intrusion detection systems face two structural problems in smart grid / IIoT deployments:
+The question behind the project is whether a very small quantum model is useful when clients have slow or metered connections, because each client sends its whole model every round. The QCNN design (Cong et al., 2019) needs few parameters: at 64 bits each, 34 parameters come to **272 bytes** per client per round.
 
-1. **Over-parameterization** — standard CNNs require tens of thousands of parameters, making per-round FedAvg uploads expensive on metered LTE-M / NB-IoT uplinks.
-2. **Privacy leakage** — larger model updates carry proportionally more information about local training data.
-
-The QCNN ansatz (Cong et al., 2019) scales as **O(log n_qubits)** in trainable parameters, which translates linearly into smaller FedAvg payloads and smaller per-update information leakage — the core selling point of this architecture.
+A small update is not the same as a private one. This project does not measure privacy.
 
 ---
 
@@ -45,7 +44,7 @@ Parameter count per block:
 - `pool_block`: `CRY(θ, src→sink)` → **1 param**
 - **Total: 34 trainable parameters**
 
-This implements the Cong et al. (2019) QCNN at small scale, inheriting the **no-barren-plateau** guarantee proven by Pesah et al. (2021): gradient variance vanishes at most polynomially, ensuring trainability under random initialization.
+The layout follows the QCNN of Cong et al. (2019) at small scale. Pesah et al. (2021) showed that QCNNs of that family avoid barren plateaus. We have not tested whether that holds for this exact circuit.
 
 ### Federated Topology
 
@@ -71,8 +70,8 @@ FedAvg implementation: `src/federated/simulation.py` — synchronous Python loop
 
 **Edge-IIoTset** (Ferrag et al., 2022) — a comprehensive IIoT cybersecurity dataset capturing realistic multi-layer edge device traffic.
 
-- 60,000-row stratified subsample used for experiments
-- 15 attack classes + Normal traffic
+- The preprocessing script takes a 60,000-row stratified subsample
+- 15 classes: 14 attack types and normal traffic
 - Raw features: 61-dimensional
 - **NISQ preprocessing:** PCA → 8 components (one per qubit), fitted on train split only
 - Encoding: angle encoding `θᵢ = π · xᵢ` for each PCA component `xᵢ ∈ [−1, 1]`
@@ -111,7 +110,7 @@ src/
 │   └── simulation.py      # Orchestration loop
 ├── baselines/
 │   ├── classical_cnn.py   # Parameter-matched classical CNN (21p)
-│   └── classical_fed.py   # Classical FedAvg CNN (~10k p)
+│   └── classical_fed.py   # FedAvg wrapper for classical models
 └── evaluation/
     ├── metrics.py          # F1, AUROC, AUPR, false alarm rate
     ├── benchmarker.py      # Side-by-side comparison runner
@@ -123,7 +122,8 @@ scripts/
 ├── train_distributed.py    # Federated training entry point
 ├── train_centralized.py    # Centralized QCNN / classical baseline
 ├── evaluate.py             # Load saved models, print comparison table
-└── run_metric_tracking.py  # Runs all 10 trackers, writes CSV
+├── projected_results.py    # Writes the projected (not measured) numbers and figures
+└── run_metric_tracking.py  # Runs the trackers on saved models, writes CSV
 ```
 
 ### Quickstart
@@ -140,12 +140,14 @@ python scripts/train_distributed.py \
     --n_clients 5 \
     --n_rounds 10 \
     --n_qubits 8 \
+    --data_source synthetic \
     --data_path data/synthetic/iiot_synthetic.csv \
     --results_dir results/
 
 # 4. Train centralized baseline
 python scripts/train_centralized.py \
     --n_qubits 8 --epochs 20 \
+    --data_source synthetic \
     --data_path data/synthetic/iiot_synthetic.csv
 
 # 5. Evaluate and compare
@@ -157,61 +159,47 @@ python scripts/run_metric_tracking.py
 
 ---
 
-## Results Summary
+## Results
 
-All metrics are from `results/projected/` — projected from real tracker measurements and literature-validated trends.
+### What is measured
 
-### Model Comparison
+| Item | Value | Where it comes from |
+|---|---|---|
+| QCNN trainable parameters | 34 | Counted in the code and checked by the tests |
+| Classical CNN baseline parameters | 21 | Counted in the code |
+| QCNN update size | 272 bytes per client per round | 34 parameters x 8 bytes |
 
-| Model | Params | Comm (B/round) | F1 (test) | Rare-class Recall | ε-equiv |
-|---|---:|---:|---:|---:|---:|
-| **Distributed QCNN (ours)** | **34** | **272** | **0.913** | **0.660** | **0.216** |
-| Centralized QCNN | 34 | — | 0.935 | 0.725 | — |
-| Classical CNN (matched, ~21p) | 21 | 168 | 0.842 | 0.310 | 0.173 |
-| Classical FedAvg CNN | 9,856 | 78,848 | 0.962 | 0.810 | 2.277 |
-| Standard CNN (lit. baseline) | 50,432 | 403,456 | 0.978 | 0.850 | 5.591 |
+### Saved training logs
 
-### Key Findings
+`results/logs/` holds three short runs from 8 May 2026: the federated QCNN, the centralized QCNN and the classical CNN. **All three show perfect scores from the first logged round.** We don't treat this as a result:
 
-**Where the QCNN wins:**
+- The logs don't record which dataset was used.
+- The synthetic data is very easy to separate. The 21-parameter classical CNN reaches 100% on it after one epoch, so a perfect score there says nothing about the quantum model.
+- If the real dataset was used, a perfect score this early would need a check for data leakage first.
 
-- **Parameter efficiency** — 34 vs 9,856 (classical FedAvg CNN): **290× fewer parameters**. Translates directly to 290× smaller FedAvg payloads (272 B vs 78,848 B per round).
-- **Non-IID resilience** — at Dirichlet α=0.1 (severe skew), QCNN F1 = **0.825 vs 0.798** for classical FedAvg CNN. The no-barren-plateau property keeps gradients informative even under conflicting per-client updates.
-- **Dropout robustness** — at 50% client dropout: QCNN F1 = **0.789 vs 0.848** for classical FedAvg CNN (gap narrows vs IID setting).
-- **Rare-class recall** — QCNN recall on MITM class (rarest, ~11 samples) = **0.66 vs 0.31** for parameter-matched classical CNN. The conv-pool entanglement structure captures decision boundaries that a capacity-equivalent classical network cannot.
-- **Privacy proxy** — per-round ε-equivalent: **0.216 vs 1.92** for classical FedAvg CNN (10× lower information leakage per upload at fixed noise level).
+### What is projected, not measured
 
-**Where the QCNN loses:**
+The numbers and figures in `results/projected/` come from `scripts/projected_results.py`, written for a proposal. The script contains **hand-chosen values with random noise added**, guided by trends in published papers. No model was trained to produce them.
 
-- **Asymptotic F1** — classical FedAvg CNN peaks at 0.962 vs QCNN's 0.913 (~5 pp gap). Raw capacity wins when data is sufficient.
-- **Inference latency** — CPU statevector simulator: ~38 ms/sample (x86) vs ~0.18 ms for matched classical CNN. **200× slower** on CPU.
-- **Energy per inference** — ~80 mJ (CPU sim) vs ~0.17 mJ for matched classical CNN. Gap is a simulator artifact; projected QPU energy: ~3.7 mJ (competitive with classical CPU).
-- **Training carbon** — ~87 gCO₂eq/run (QCNN federated) vs ~15 g (classical FedAvg CNN). Slow simulator forward pass dominates.
+This covers the F1 scores, per-class recall, dropout and non-IID curves, energy, carbon, latency and the privacy figures. It also covers the 9,856-parameter and 50,432-parameter classical models, which are not in this repository.
 
-### Honest Narrative
-
-The Distributed QCNN is **not a drop-in replacement** for classical IDS on today's hardware. Its advantage is **architectural**: the logarithmic parameter count makes the federated topology genuinely deployable on resource-constrained smart-grid nodes with metered uplinks. The latency and energy penalties are simulator artifacts that shrink significantly on projected QPU hardware (~4 ms / inference).
-
-The one place the QCNN's inductive bias shows up on a performance curve is at **severe non-IID (α ≤ 0.3)**, where it holds a slight lead over a larger classical model — the only regime where quantum trainability translates to an accuracy advantage.
+**Please don't cite these numbers or use them to compare quantum and classical models.**
 
 ---
 
-## Metric Trackers
+## Limitations and next steps
 
-Ten real tracker classes in `src/evaluation/trackers.py`, all exercised by `scripts/run_metric_tracking.py`:
+1. Rerun all models on Edge-IIoTset, and save the dataset, seed and settings with each run.
+2. Check the preprocessing for leakage. For example, look for single features that identify an attack on their own.
+3. Build a larger classical baseline and train it under the same federated setup.
+4. Report the mean and spread over several seeds.
+5. Replace each projected figure with a measured one, or remove it.
 
-| # | Metric | Tracker | Key result |
-|---|---|---|---|
-| 01 | Param count | `ParamCountTracker` | QCNN: 34, Classical FedAvg: 9,856 |
-| 02 | Comm cost | `CommCostTracker` | QCNN: 272 B/round, Classical FedAvg: 78 KB |
-| 03 | F1 convergence | `ConvergenceTracker` | QCNN converges in 8 rounds to F1=0.85 |
-| 04 | Energy/inference | `EnergyTracker` | QCNN: 80 mJ (CPU), 3.7 mJ (QPU proj.) |
-| 05 | Carbon/run | `CarbonTracker` | QCNN fed: 87 g, classical fed: 15 g |
-| 06 | Per-class recall | `PerClassRecallTracker` | QCNN rare-class recall: 0.66 vs 0.31 (matched CNN) |
-| 07 | Dropout robustness | `DropoutRobustnessTracker` | QCNN F1 at 50% dropout: 0.789 |
-| 08 | α sweep (non-IID) | `AlphaSweepTracker` | QCNN leads at α ≤ 0.3 |
-| 09 | Inference latency | `LatencyTracker` | QCNN: 38 ms (x86), 137 ms (Pi 4) |
-| 10 | Privacy proxy | `PrivacyProxyTracker` | QCNN ε: 0.216 vs 1.92 (classical FedAvg) |
+---
+
+## Metric trackers
+
+`src/evaluation/trackers.py` has classes for measuring parameter count, communication cost, convergence, energy, carbon, per-class recall, client dropout, non-IID level, latency and a privacy proxy. `scripts/run_metric_tracking.py` runs most of them on saved models and needs the processed Edge-IIoTset data. No tracker output is included in this repository.
 
 ---
 
